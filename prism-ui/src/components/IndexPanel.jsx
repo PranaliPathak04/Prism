@@ -5,7 +5,6 @@ export default function IndexPanel({ onIndexed }) {
   const [owner, setOwner] = useState("");
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("main");
-  const [jobId, setJobId] = useState(null);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const pollRef = useRef(null);
@@ -20,13 +19,12 @@ export default function IndexPanel({ onIndexed }) {
     setStatus(null);
     try {
       const { job_id } = await startIndex(owner, repo, branch);
-      setJobId(job_id);
       setStatus({ status: "queued" });
       pollRef.current = setInterval(async () => {
         try {
           const result = await getIndexStatus(job_id);
           setStatus(result);
-          if (result.status === "complete") {
+          if (result.status === "complete" || result.status === "failed") {
             clearInterval(pollRef.current);
             if (result.success) onIndexed(`${owner}/${repo}`);
           }
@@ -40,56 +38,73 @@ export default function IndexPanel({ onIndexed }) {
     }
   }
 
-  const isRunning = status && status.status !== "complete";
+  const isRunning = status && ["queued", "in_progress"].includes(status.status);
+  const isFailed = status?.status === "failed" || (status?.status === "complete" && status.success === false);
 
   return (
-    <section className="border border-[var(--border)] rounded-lg p-6">
-      <h2 className="text-lg font-medium mb-4">Index a repository</h2>
-      <form onSubmit={handleSubmit} className="flex gap-2 mb-4">
-        <input
-          value={owner}
-          onChange={(e) => setOwner(e.target.value)}
-          placeholder="owner"
-          disabled={isRunning}
-          className="flex-1 bg-[var(--surface)] border border-[var(--border)] rounded px-3 py-2 text-sm"
-          required
-        />
-        <input
-          value={repo}
-          onChange={(e) => setRepo(e.target.value)}
-          placeholder="repo"
-          disabled={isRunning}
-          className="flex-1 bg-[var(--surface)] border border-[var(--border)] rounded px-3 py-2 text-sm"
-          required
-        />
-        <input
-          value={branch}
-          onChange={(e) => setBranch(e.target.value)}
-          placeholder="branch"
-          disabled={isRunning}
-          className="w-24 bg-[var(--surface)] border border-[var(--border)] rounded px-3 py-2 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={isRunning}
-          className="px-4 py-2 rounded bg-[var(--text)] text-[var(--bg)] text-sm font-medium disabled:opacity-40"
-        >
-          Index
-        </button>
-      </form>
+    <section className="panel">
+      <div className="panel-header">
+        <h2 className="panel-title">
+          <span className="step-number">01</span>
+          Index repository
+        </h2>
+      </div>
 
-      {isRunning && <div className="prism-bar rounded-full mb-3" />}
+      {isRunning && <div className="prism-bar" />}
 
-      {status && (
-        <p className="text-sm text-[var(--muted)]">
-          {status.status === "complete"
-            ? status.success
-              ? `Done — ${status.result.files_changed} changed, ${status.result.files_unchanged} unchanged, ${status.result.chunks_stored} chunks stored.`
-              : `Failed: ${status.result}`
-            : `Status: ${status.status}`}
-        </p>
-      )}
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      <div className="panel-body">
+        <form onSubmit={handleSubmit} className="repo-form">
+          <input
+            value={owner}
+            onChange={(e) => setOwner(e.target.value.trim())}
+            placeholder="GitHub owner"
+            disabled={isRunning}
+            className="input"
+            required
+          />
+          <input
+            value={repo}
+            onChange={(e) => setRepo(e.target.value.trim())}
+            placeholder="Repository"
+            disabled={isRunning}
+            className="input"
+            required
+          />
+          <input
+            value={branch}
+            onChange={(e) => setBranch(e.target.value.trim())}
+            placeholder="Branch"
+            disabled={isRunning}
+            className="input"
+          />
+          <button
+            type="submit"
+            disabled={isRunning}
+            className="primary-button"
+          >
+            {isRunning ? "Indexing…" : "Index"}
+          </button>
+        </form>
+
+        {status && (
+          <p className={`status-message ${isFailed ? "error" : status.status === "complete" ? "success" : ""}`}>
+            <span className="status-icon">{isFailed ? "!" : status.status === "complete" ? "✓" : "·"}</span>
+            {status.status === "complete"
+              ? status.success
+                ? `${status.result.files_changed} changed, ${status.result.files_unchanged} unchanged, ${status.result.chunks_stored} chunks stored.`
+                : `Indexing failed: ${status.result}`
+              : status.status === "failed"
+                ? "Indexing failed."
+                : `${status.status.replace("_", " ")}…`}
+          </p>
+        )}
+        {error && (
+          <p className="status-message error">
+            <span className="status-icon">!</span>
+            {error}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
